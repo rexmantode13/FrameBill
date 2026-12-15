@@ -1,0 +1,248 @@
+import { useEffect, useState } from 'react';
+import { CheckCircle2, Copy, CreditCard, Download, Pencil, Search, Trash2, XCircle } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import api from '../services/api';
+import { formatMoney } from '../utils/currency';
+
+const STATUS_BADGES = {
+  draft: 'bg-canvas text-muted border-line',
+  unpaid: 'bg-surface text-ink border-line',
+  partially_paid: 'bg-slate-100 text-slate-700 border-slate-200',
+  paid: 'bg-ink text-surface border-ink',
+  overdue: 'bg-red-50 text-red-700 border-red-200',
+  cancelled: 'bg-canvas text-muted border-line line-through',
+};
+
+export default function InvoiceHistoryPage() {
+  const navigate = useNavigate();
+  const [invoices, setInvoices] = useState([]);
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [payInvoice, setPayInvoice] = useState(null);
+  const [payAmount, setPayAmount] = useState('');
+  const [payMethod, setPayMethod] = useState('bank');
+  const [payDate, setPayDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [deleteTarget, setDeleteTarget] = useState(null);
+
+  const fetchInvoices = async () => {
+    const res = await api.get('/invoices', { params: { q: search, status: statusFilter } });
+    setInvoices(res.data.items || []);
+  };
+
+  useEffect(() => {
+    fetchInvoices().catch(() => {});
+  }, [search, statusFilter]);
+
+  const handleDownloadPdf = (id, number) => {
+    const base = import.meta.env.VITE_API_BASE_URL || '/api';
+    const link = document.createElement('a');
+    link.href = `${base}/invoices/${id}/pdf`;
+    link.download = `FrameBill_${number}.pdf`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  };
+
+  const handleDuplicate = async (id) => {
+    await api.post(`/invoices/${id}/duplicate`);
+    fetchInvoices();
+  };
+
+  const handleDelete = async () => {
+    if (!deleteTarget) return;
+    await api.delete(`/invoices/${deleteTarget.id}`);
+    setDeleteTarget(null);
+    fetchInvoices();
+  };
+
+  const handleCancel = async (id) => {
+    await api.post(`/invoices/${id}/cancel`);
+    fetchInvoices();
+  };
+
+  const handleMarkPaid = async (inv) => {
+    const remaining = Number(inv.balance_due || inv.grand_total || 0);
+    if (remaining <= 0) return;
+    await api.post(`/invoices/${inv.id}/payments`, {
+      amount: String(remaining),
+      payment_date: new Date().toISOString().slice(0, 10),
+      payment_method: 'bank',
+      notes: 'Marked as paid',
+    });
+    fetchInvoices();
+  };
+
+  const handleRecordPayment = async (e) => {
+    e.preventDefault();
+    if (!payInvoice) return;
+    await api.post(`/invoices/${payInvoice.id}/payments`, {
+      amount: payAmount,
+      payment_date: payDate,
+      payment_method: payMethod,
+    });
+    setPayInvoice(null);
+    setPayAmount('');
+    fetchInvoices();
+  };
+
+  return (
+    <div className="max-w-6xl space-y-6">
+      <div>
+        <h1 className="text-xl font-semibold text-ink">Invoices</h1>
+        <p className="text-sm text-muted">Search, download PDFs, duplicate, and track payments.</p>
+      </div>
+
+      <div className="flex flex-wrap gap-3">
+        <div className="relative flex-1 min-w-[220px]">
+          <Search className="w-4 h-4 text-muted absolute left-3 top-2.5" />
+          <input
+            type="text"
+            placeholder="Search by invoice #, client, or project..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="w-full pl-9 pr-3 py-2 text-sm border border-line rounded bg-surface"
+          />
+        </div>
+        <select
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value)}
+          className="px-3 py-2 text-sm border border-line rounded bg-surface"
+        >
+          <option value="">All Statuses</option>
+          {['draft', 'unpaid', 'partially_paid', 'paid', 'overdue', 'cancelled'].map((s) => (
+            <option key={s} value={s}>{s.replace('_', ' ')}</option>
+          ))}
+        </select>
+      </div>
+
+      {payInvoice && (
+        <form onSubmit={handleRecordPayment} className="bg-surface border border-line rounded-lg p-5 space-y-4">
+          <h2 className="text-sm font-semibold">Record Payment for {payInvoice.invoice_number}</h2>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div>
+              <label className="block text-xs font-medium mb-1">Amount ({payInvoice.currency})</label>
+              <input type="number" step="0.01" required value={payAmount} onChange={(e) => setPayAmount(e.target.value)} className="w-full px-3 py-2 text-sm border border-line rounded" />
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1">Date</label>
+              <input type="date" required value={payDate} onChange={(e) => setPayDate(e.target.value)} className="w-full px-3 py-2 text-sm border border-line rounded" />
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1">Method</label>
+              <select value={payMethod} onChange={(e) => setPayMethod(e.target.value)} className="w-full px-3 py-2 text-sm border border-line rounded bg-surface">
+                <option value="bank">Bank Transfer</option>
+                <option value="upi">UPI</option>
+                <option value="paypal">PayPal</option>
+                <option value="cash">Cash</option>
+                <option value="other">Other</option>
+              </select>
+            </div>
+          </div>
+          <div className="flex gap-2">
+            <button type="submit" className="px-4 py-2 text-sm font-medium bg-ink text-surface rounded">Save Payment</button>
+            <button type="button" onClick={() => setPayInvoice(null)} className="px-4 py-2 text-sm border border-line rounded">Cancel</button>
+          </div>
+        </form>
+      )}
+
+      {deleteTarget && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-surface border border-line rounded-xl max-w-sm w-full p-6 space-y-4 shadow-xl">
+            <h3 className="text-base font-semibold text-ink">Delete Invoice?</h3>
+            <p className="text-sm text-muted">
+              Are you sure you want to delete <strong>{deleteTarget.invoice_number}</strong>? This action cannot be undone.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button onClick={() => setDeleteTarget(null)} className="px-4 py-2 text-sm border border-line rounded-lg">
+                Cancel
+              </button>
+              <button onClick={handleDelete} className="px-4 py-2 text-sm font-medium bg-red-600 text-white rounded-lg hover:bg-red-700">
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div className="bg-surface border border-line rounded-lg overflow-x-auto">
+        <table className="w-full text-sm text-left">
+          <thead className="bg-canvas border-b border-line text-xs text-muted uppercase">
+            <tr>
+              <th className="px-4 py-3 font-medium">Invoice #</th>
+              <th className="px-4 py-3 font-medium">Client</th>
+              <th className="px-4 py-3 font-medium">Date</th>
+              <th className="px-4 py-3 font-medium">Due</th>
+              <th className="px-4 py-3 font-medium text-right">Total</th>
+              <th className="px-4 py-3 font-medium text-right">Balance</th>
+              <th className="px-4 py-3 font-medium">Status</th>
+              <th className="px-4 py-3 font-medium text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-line">
+            {invoices.length === 0 ? (
+              <tr>
+                <td colSpan={8} className="px-4 py-8 text-center text-muted">No invoices yet.</td>
+              </tr>
+            ) : (
+              invoices.map((inv) => (
+                <tr key={inv.id} className="hover:bg-canvas/50">
+                  <td className="px-4 py-3 font-medium">{inv.invoice_number}</td>
+                  <td className="px-4 py-3">{inv.client_snapshot?.client_name || '—'}</td>
+                  <td className="px-4 py-3 text-muted">{inv.invoice_date}</td>
+                  <td className="px-4 py-3 text-muted">{inv.due_date}</td>
+                  <td className="px-4 py-3 text-right font-medium">{formatMoney(inv.grand_total, inv.currency)}</td>
+                  <td className="px-4 py-3 text-right">{formatMoney(inv.balance_due, inv.currency)}</td>
+                  <td className="px-4 py-3">
+                    <span className={`inline-block px-2 py-0.5 text-xs border rounded capitalize ${STATUS_BADGES[inv.status] || STATUS_BADGES.draft}`}>
+                      {inv.status.replace('_', ' ')}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3 text-right space-x-2 whitespace-nowrap">
+                    <button onClick={() => navigate(`/invoices/${inv.id}/edit`)} title="Edit Invoice" className="p-1 text-muted hover:text-ink">
+                      <Pencil className="w-4 h-4 inline" />
+                    </button>
+                    <button onClick={() => handleDownloadPdf(inv.id, inv.invoice_number)} title="Download PDF" className="p-1 text-muted hover:text-ink">
+                      <Download className="w-4 h-4 inline" />
+                    </button>
+                    <button onClick={() => handleDuplicate(inv.id)} title="Duplicate" className="p-1 text-muted hover:text-ink">
+                      <Copy className="w-4 h-4 inline" />
+                    </button>
+                    {inv.status !== 'paid' && inv.status !== 'cancelled' && (
+                      <>
+                        <button
+                          onClick={() => handleMarkPaid(inv)}
+                          title="Mark as Paid"
+                          className="p-1 text-muted hover:text-emerald-600"
+                        >
+                          <CheckCircle2 className="w-4 h-4 inline" />
+                        </button>
+                        <button
+                          onClick={() => {
+                            setPayInvoice(inv);
+                            setPayAmount(inv.balance_due);
+                          }}
+                          title="Record Payment"
+                          className="p-1 text-muted hover:text-ink"
+                        >
+                          <CreditCard className="w-4 h-4 inline" />
+                        </button>
+                      </>
+                    )}
+                    {inv.status !== 'cancelled' && inv.status !== 'paid' && (
+                      <button onClick={() => handleCancel(inv.id)} title="Cancel Invoice" className="p-1 text-muted hover:text-amber-600">
+                        <XCircle className="w-4 h-4 inline" />
+                      </button>
+                    )}
+                    <button onClick={() => setDeleteTarget(inv)} title="Delete Invoice" className="p-1 text-muted hover:text-red-600">
+                      <Trash2 className="w-4 h-4 inline" />
+                    </button>
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
