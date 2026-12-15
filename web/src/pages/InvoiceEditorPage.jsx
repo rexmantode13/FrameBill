@@ -169,10 +169,39 @@ export default function InvoiceEditorPage() {
       }
       navigate('/invoices');
     } catch (err) {
+      if (!err?.response || err.response.status >= 500 || err.code === 'ERR_NETWORK') {
+        const stored = JSON.parse(localStorage.getItem('framebill_local_invoices') || '[]');
+        const localRecord = {
+          ...payload,
+          id: id || `local-${Date.now()}`,
+          invoice_number: `INV-${String(stored.length + 1).padStart(3, '0')}`,
+          grand_total: grandTotal,
+          created_at: new Date().toISOString(),
+        };
+        const updated = id
+          ? stored.map((inv) => (inv.id === id ? localRecord : inv))
+          : [localRecord, ...stored];
+        localStorage.setItem('framebill_local_invoices', JSON.stringify(updated));
+        navigate('/invoices');
+        return;
+      }
       setErrorMsg(err.response?.data?.detail || 'Failed to save invoice.');
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleReset = () => {
+    setClientId('');
+    setClientNameText('');
+    setProjectTitle('');
+    setLineItems([{ item: '', delivered_date: '', quantity: 1, rate: 0 }]);
+    setDiscountValue(0);
+    setAdditionalFees(0);
+    setPaymentTerms('');
+    setNotes('');
+    setSignatureData('');
+    setErrorMsg('');
   };
 
   return (
@@ -455,6 +484,16 @@ export default function InvoiceEditorPage() {
               )}
             </div>
           </div>
+        </div>
+
+        <div className="flex justify-end">
+          <button
+            type="button"
+            onClick={handleReset}
+            className="px-3 py-1.5 text-xs font-medium text-muted border border-line rounded-lg hover:text-ink hover:bg-surface transition"
+          >
+            Reset
+          </button>
         </div>
 
       </div>

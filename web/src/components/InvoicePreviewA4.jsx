@@ -239,13 +239,6 @@ export default function InvoicePreviewA4({
             </div>
           </div>
         </div>
-
-        {/* Footer Pill */}
-        <div className="rounded-lg border border-[#1FE098]/40 bg-[#131B2B] px-4 py-2 flex flex-wrap justify-between items-center gap-2 text-[10px] text-[#CBD5E1]">
-          <span>{business?.email || 'hello@framebill.io'}</span>
-          {business?.gstin && <span>GSTIN: {business.gstin}</span>}
-          <span>{displayAgency}</span>
-        </div>
       </div>
     </div>
   );
