@@ -47,23 +47,32 @@ export default function InvoiceEditorPage() {
       }
     }).catch(() => {});
     if (id) {
-      api.get(`/invoices/${id}`).then((r) => {
-        const inv = r.data;
-        setClientNameText(inv.client_snapshot?.client_name || '');
+      const populateForm = (inv) => {
+        setClientNameText(inv.client_snapshot?.client_name || inv.client_name || '');
         setInvoiceDate(inv.invoice_date || '');
         setDueDate(inv.due_date || '');
         setProjectTitle(inv.project_title || '');
         setCurrency(inv.currency || 'INR');
         setLineItems(inv.line_items?.length ? inv.line_items : [{ item: '', delivered_date: '', quantity: '1', rate: '0' }]);
         setDiscountType(inv.discount_type || 'fixed');
-        setDiscountValue(inv.discount_value || '0');
-        setAdditionalFees(inv.additional_fees || '0');
-        setTaxMode(inv.tax_details?.mode || 'none');
-        setTaxRate(inv.tax_details?.rate || '0');
+        setDiscountValue(String(inv.discount_value ?? '0'));
+        setAdditionalFees(String(inv.additional_fees ?? '0'));
+        setTaxMode(inv.tax_details?.mode || inv.tax_mode || 'none');
+        setTaxRate(String(inv.tax_details?.rate ?? inv.tax_rate ?? '0'));
         setPaymentTerms(inv.payment_terms || 'UPI');
         setNotes(inv.notes || '');
         setSignatureData(inv.signature_data || '');
-      }).catch(() => {});
+      };
+
+      api.get(`/invoices/${id}`).then((r) => populateForm(r.data)).catch(() => {
+        try {
+          const local = JSON.parse(localStorage.getItem('framebill_local_invoices') || '[]');
+          const found = local.find((item) => item.id === id);
+          if (found) populateForm(found);
+        } catch {
+          // ignore
+        }
+      });
     }
   }, [id]);
 
@@ -151,32 +160,43 @@ export default function InvoiceEditorPage() {
         delivery_date: deliveryDate,
         project_title: projectTitle,
         currency,
-        line_items: lineItems,
+        line_items: lineItems.map((row) => ({
+          item: row.item || 'Service',
+          delivered_date: row.delivered_date || '',
+          quantity: String(row.quantity ?? '1'),
+          rate: String(row.rate ?? '0'),
+        })),
         discount_type: discountType,
-        discount_value: discountValue,
-        additional_fees: additionalFees,
+        discount_value: String(discountValue ?? '0'),
+        additional_fees: String(additionalFees ?? '0'),
         tax_mode: taxMode,
-        tax_rate: taxRate,
+        tax_rate: String(taxRate ?? '0'),
         payment_terms: paymentTerms,
         notes,
         signature_data: signatureData,
         status,
       };
-      if (id) {
+      if (id && !String(id).startsWith('local-')) {
         await api.put(`/invoices/${id}`, payload);
-      } else {
+      } else if (!id) {
         await api.post('/invoices', payload);
+      } else {
+        throw new Error('LOCAL_INVOICE');
       }
       navigate('/invoices');
     } catch (err) {
-      if (!err?.response || err.response.status >= 500 || err.response.status === 401 || err.response.status === 404 || err.code === 'ERR_NETWORK') {
+      if (err?.message === 'LOCAL_INVOICE' || !err?.response || err.response.status >= 500 || err.response.status === 401 || err.response.status === 404 || err.code === 'ERR_NETWORK') {
         const stored = JSON.parse(localStorage.getItem('framebill_local_invoices') || '[]');
+        const existing = id ? stored.find((inv) => inv.id === id) : null;
         const localRecord = {
           ...payload,
           id: id || `local-${Date.now()}`,
-          invoice_number: `INV-${String(stored.length + 1).padStart(3, '0')}`,
-          grand_total: grandTotal,
-          created_at: new Date().toISOString(),
+          invoice_number: existing?.invoice_number || `INV-${String(stored.length + 1).padStart(3, '0')}`,
+          client_snapshot: { client_name: clientNameText.trim() },
+          subtotal: totals.subtotal,
+          grand_total: totals.grandTotal,
+          balance_due: status === 'paid' ? 0 : totals.grandTotal,
+          created_at: existing?.created_at || new Date().toISOString(),
         };
         const updated = id
           ? stored.map((inv) => (inv.id === id ? localRecord : inv))
