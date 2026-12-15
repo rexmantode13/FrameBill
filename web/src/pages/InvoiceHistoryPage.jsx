@@ -24,9 +24,38 @@ export default function InvoiceHistoryPage() {
   const [payDate, setPayDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [deleteTarget, setDeleteTarget] = useState(null);
 
+  const getLocalInvoices = () => {
+    try {
+      return JSON.parse(localStorage.getItem('framebill_local_invoices') || '[]');
+    } catch {
+      return [];
+    }
+  };
+
+  const saveLocalInvoices = (list) => {
+    localStorage.setItem('framebill_local_invoices', JSON.stringify(list));
+  };
+
   const fetchInvoices = async () => {
-    const res = await api.get('/invoices', { params: { q: search, status: statusFilter } });
-    setInvoices(res.data.items || []);
+    try {
+      const res = await api.get('/invoices', { params: { q: search, status: statusFilter } });
+      setInvoices(res.data.items || []);
+    } catch {
+      let local = getLocalInvoices();
+      if (search.trim()) {
+        const q = search.trim().toLowerCase();
+        local = local.filter(
+          (inv) =>
+            (inv.invoice_number || '').toLowerCase().includes(q) ||
+            (inv.client_name || '').toLowerCase().includes(q) ||
+            (inv.project_title || '').toLowerCase().includes(q)
+        );
+      }
+      if (statusFilter) {
+        local = local.filter((inv) => inv.status === statusFilter);
+      }
+      setInvoices(local);
+    }
   };
 
   useEffect(() => {
@@ -34,6 +63,10 @@ export default function InvoiceHistoryPage() {
   }, [search, statusFilter]);
 
   const handleDownloadPdf = (id, number) => {
+    if (String(id).startsWith('local-')) {
+      window.print();
+      return;
+    }
     const base = import.meta.env.VITE_API_BASE_URL || '/api';
     const link = document.createElement('a');
     link.href = `${base}/invoices/${id}/pdf`;
@@ -44,42 +77,86 @@ export default function InvoiceHistoryPage() {
   };
 
   const handleDuplicate = async (id) => {
-    await api.post(`/invoices/${id}/duplicate`);
+    try {
+      await api.post(`/invoices/${id}/duplicate`);
+    } catch {
+      const local = getLocalInvoices();
+      const orig = local.find((inv) => inv.id === id);
+      if (orig) {
+        const copy = {
+          ...orig,
+          id: `local-${Date.now()}`,
+          invoice_number: `INV-${String(local.length + 1).padStart(3, '0')}`,
+          status: 'draft',
+          created_at: new Date().toISOString(),
+        };
+        saveLocalInvoices([copy, ...local]);
+      }
+    }
     fetchInvoices();
   };
 
   const handleDelete = async () => {
     if (!deleteTarget) return;
-    await api.delete(`/invoices/${deleteTarget.id}`);
+    try {
+      await api.delete(`/invoices/${deleteTarget.id}`);
+    } catch {
+      const updated = getLocalInvoices().filter((inv) => inv.id !== deleteTarget.id);
+      saveLocalInvoices(updated);
+    }
     setDeleteTarget(null);
     fetchInvoices();
   };
 
   const handleCancel = async (id) => {
-    await api.post(`/invoices/${id}/cancel`);
+    try {
+      await api.post(`/invoices/${id}/cancel`);
+    } catch {
+      const updated = getLocalInvoices().map((inv) =>
+        inv.id === id ? { ...inv, status: 'cancelled' } : inv
+      );
+      saveLocalInvoices(updated);
+    }
     fetchInvoices();
   };
 
   const handleMarkPaid = async (inv) => {
     const remaining = Number(inv.balance_due || inv.grand_total || 0);
     if (remaining <= 0) return;
-    await api.post(`/invoices/${inv.id}/payments`, {
-      amount: String(remaining),
-      payment_date: new Date().toISOString().slice(0, 10),
-      payment_method: 'bank',
-      notes: 'Marked as paid',
-    });
+    try {
+      await api.post(`/invoices/${inv.id}/payments`, {
+        amount: String(remaining),
+        payment_date: new Date().toISOString().slice(0, 10),
+        payment_method: 'bank',
+        notes: 'Marked as paid',
+      });
+    } catch {
+      const updated = getLocalInvoices().map((item) =>
+        item.id === inv.id ? { ...item, status: 'paid', balance_due: 0 } : item
+      );
+      saveLocalInvoices(updated);
+    }
     fetchInvoices();
   };
 
   const handleRecordPayment = async (e) => {
     e.preventDefault();
     if (!payInvoice) return;
-    await api.post(`/invoices/${payInvoice.id}/payments`, {
-      amount: payAmount,
-      payment_date: payDate,
-      payment_method: payMethod,
-    });
+    try {
+      await api.post(`/invoices/${payInvoice.id}/payments`, {
+        amount: payAmount,
+        payment_date: payDate,
+        payment_method: payMethod,
+      });
+    } catch {
+      const paid = Number(payAmount || 0);
+      const updated = getLocalInvoices().map((item) => {
+        if (item.id !== payInvoice.id) return item;
+        const remaining = Math.max(0, Number(item.balance_due ?? item.grand_total ?? 0) - paid);
+        return { ...item, balance_due: remaining, status: remaining === 0 ? 'paid' : 'partial' };
+      });
+      saveLocalInvoices(updated);
+    }
     setPayInvoice(null);
     setPayAmount('');
     fetchInvoices();
