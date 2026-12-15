@@ -169,7 +169,7 @@ export default function InvoiceEditorPage() {
       }
       navigate('/invoices');
     } catch (err) {
-      if (!err?.response || err.response.status >= 500 || err.code === 'ERR_NETWORK') {
+      if (!err?.response || err.response.status >= 500 || err.response.status === 401 || err.response.status === 404 || err.code === 'ERR_NETWORK') {
         const stored = JSON.parse(localStorage.getItem('framebill_local_invoices') || '[]');
         const localRecord = {
           ...payload,

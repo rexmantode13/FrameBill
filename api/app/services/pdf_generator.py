@@ -211,10 +211,12 @@ def generate_invoice_pdf(inv: dict) -> bytes:
 
     left_notes = []
     if inv.get("payment_terms"):
-        left_notes.append(f"<font size='8' color='#F8FAFC'><b>TERMS & CONDITIONS</b></font><br/><font size='8' color='#94A3B8'>{inv['payment_terms']}</font>")
+        terms_html = str(inv["payment_terms"]).replace("\n", "<br/>")
+        left_notes.append(f"<font size='8' color='#F8FAFC'><b>TERMS & CONDITIONS</b></font><br/><font size='8' color='#94A3B8'>{terms_html}</font>")
     if inv.get("notes"):
-        left_notes.append(f"<font size='8' color='#F8FAFC'><b>NOTES</b></font><br/><font size='8' color='#94A3B8'>{inv['notes']}</font>")
-    left_notes.append("<font size='8.5' color='#1FE098'><b>THANK YOU FOR YOUR BUSINESS!</b></font>")
+        notes_html = str(inv["notes"]).replace("\n", "<br/>")
+        left_notes.append(f"<font size='8' color='#F8FAFC'><b>NOTES</b></font><br/><font size='8' color='#94A3B8'>{notes_html}</font>")
+    left_notes.append("<font size='8.5' color='#1FE098'><b>THANK YOU!</b></font>")
 
     bottom_grid = Table(
         [[Paragraph("<br/><br/>".join(left_notes), normal), [totals_table, Spacer(1, 2 * mm), grand_bar]]],

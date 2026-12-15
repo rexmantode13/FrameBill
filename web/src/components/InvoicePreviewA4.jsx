@@ -169,7 +169,7 @@ export default function InvoicePreviewA4({
                     <p className="text-[10px] font-bold uppercase tracking-wider text-white">
                       Terms & Conditions
                     </p>
-                    <p className="mt-0.5 leading-relaxed">{paymentTerms}</p>
+                    <p className="mt-0.5 leading-relaxed whitespace-pre-line">{paymentTerms}</p>
                   </div>
                 )}
                 {notes && (
@@ -177,13 +177,13 @@ export default function InvoicePreviewA4({
                     <p className="text-[10px] font-bold uppercase tracking-wider text-white">
                       Notes
                     </p>
-                    <p className="mt-0.5 leading-relaxed">{notes}</p>
+                    <p className="mt-0.5 leading-relaxed whitespace-pre-line">{notes}</p>
                   </div>
                 )}
               </div>
             )}
             <p className="text-[11px] font-bold tracking-wider text-[#1FE098] uppercase">
-              Thank you for your business!
+              Thank you!
             </p>
           </div>
 
