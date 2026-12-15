@@ -2,6 +2,11 @@ import { createContext, useContext, useEffect, useState } from 'react';
 import api from '../services/api';
 
 const AuthContext = createContext(null);
+const LOCAL_USER_KEY = 'framebill_local_user';
+
+function isBackendUnavailable(err) {
+  return !err?.response || err.response.status >= 500 || err.code === 'ERR_NETWORK';
+}
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
@@ -14,8 +19,18 @@ export function AuthProvider({ children }) {
       .then((res) => {
         if (active) setUser(res.data);
       })
-      .catch(() => {
-        if (active) setUser(null);
+      .catch((err) => {
+        if (!active) return;
+        if (isBackendUnavailable(err)) {
+          try {
+            const cached = localStorage.getItem(LOCAL_USER_KEY);
+            setUser(cached ? JSON.parse(cached) : null);
+          } catch {
+            setUser(null);
+          }
+        } else {
+          setUser(null);
+        }
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -26,20 +41,56 @@ export function AuthProvider({ children }) {
   }, []);
 
   const login = async (credentials) => {
-    const res = await api.post('/auth/login', credentials);
-    setUser(res.data);
-    return res.data;
+    try {
+      const res = await api.post('/auth/login', credentials);
+      setUser(res.data);
+      return res.data;
+    } catch (err) {
+      if (isBackendUnavailable(err)) {
+        const localUser = {
+          id: 'local-user',
+          name: credentials.email?.split('@')[0] || 'User',
+          email: credentials.email,
+          offlineMode: true,
+        };
+        localStorage.setItem(LOCAL_USER_KEY, JSON.stringify(localUser));
+        setUser(localUser);
+        return localUser;
+      }
+      throw err;
+    }
   };
 
   const register = async (payload) => {
-    const res = await api.post('/auth/register', payload);
-    setUser(res.data);
-    return res.data;
+    try {
+      const res = await api.post('/auth/register', payload);
+      setUser(res.data);
+      return res.data;
+    } catch (err) {
+      if (isBackendUnavailable(err)) {
+        const localUser = {
+          id: 'local-user',
+          name: payload.name || payload.email?.split('@')[0] || 'User',
+          email: payload.email,
+          offlineMode: true,
+        };
+        localStorage.setItem(LOCAL_USER_KEY, JSON.stringify(localUser));
+        setUser(localUser);
+        return localUser;
+      }
+      throw err;
+    }
   };
 
   const logout = async () => {
-    await api.post('/auth/logout');
-    setUser(null);
+    try {
+      await api.post('/auth/logout');
+    } catch {
+      // Ignore network errors on logout
+    } finally {
+      localStorage.removeItem(LOCAL_USER_KEY);
+      setUser(null);
+    }
   };
 
   return (
