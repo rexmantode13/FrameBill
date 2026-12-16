@@ -1,4 +1,4 @@
-# FrameBill
+# FrameBill 🧾
 
 **FrameBill** is a Modern Invoice Generator built for creative studios, tech agencies, video editors, freelancers. Design, preview, manage, and export print-ready A4 PDF Invoices in under a minute.
 
