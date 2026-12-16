@@ -1,5 +1,32 @@
 import { formatMoney } from '../utils/currency';
 
+function formatDate(val) {
+  if (!val) return '';
+  const m = String(val).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (m) return `${m[3]}-${m[2]}-${m[1]}`;
+  return val;
+}
+
+const TEMPLATE_THEMES = {
+  classic: {
+    containerBg: 'bg-white',
+    accentBar: 'bg-neutral-700 text-white',
+    headerAccent: null,
+  },
+  craftvision: {
+    containerBg: 'bg-[#FDF9F2]',
+    accentBar: 'bg-[#1D1B18] text-white',
+    headerAccent: 'linear-gradient(135deg, #1D1B18 0%, #C89B54 55%, transparent 55%)',
+    footerAccent: 'linear-gradient(315deg, #1D1B18 0%, #C89B54 45%, transparent 45%)',
+  },
+  webcraft: {
+    containerBg: 'bg-white',
+    accentBar: 'bg-[#0A224E] text-white',
+    headerAccent: 'linear-gradient(135deg, #0A224E 0%, #1D5BD6 55%, transparent 55%)',
+    footerAccent: 'linear-gradient(315deg, #0A224E 0%, #1D5BD6 45%, transparent 45%)',
+  },
+};
+
 export default function InvoicePreviewA4({
   business,
   agencyName,
@@ -9,6 +36,7 @@ export default function InvoicePreviewA4({
   invoiceNumber = 'INV-2026-001',
   invoiceDate,
   dueDate,
+  deliveryDate,
   projectTitle,
   currency,
   lineItems,
@@ -16,230 +44,219 @@ export default function InvoicePreviewA4({
   discountAmount,
   additionalFees,
   taxDetails,
+  taxRate,
   grandTotal,
   paymentTerms,
   notes,
-  signatureData,
+  template = 'classic',
 }) {
-  const displayLogo = logoPreview || business?.logo_url;
-  const displayAgency = agencyName || business?.business_name || 'Your Agency';
-  const displayClient = clientNameText || client?.client_name || 'Client Name';
+  const theme = TEMPLATE_THEMES[template] || TEMPLATE_THEMES.classic;
+  const displayAgency = agencyName || business?.business_name || 'Your Studio';
+  const displayClient = client?.client_name || clientNameText || 'Client Name';
+  const logoSrc = logoPreview || business?.logo_url;
+  const initials =
+    displayAgency
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((w) => w[0]?.toUpperCase())
+      .join('') || 'FB';
 
   return (
     <div
-      className="relative bg-[#0B111E] text-[#F8FAFC] rounded-xl overflow-hidden text-[12px] shadow-2xl border border-[#1E293B]"
-      style={{ fontFamily: "'Plus Jakarta Sans', 'Inter', sans-serif" }}
+      className={`relative overflow-hidden w-full max-w-[794px] mx-auto ${theme.containerBg} text-neutral-900 p-10 text-[13.5px] leading-relaxed font-sans select-text`}
+      style={{ WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}
     >
-      <div className="p-5 sm:p-8 space-y-5 relative z-10">
-        {/* Top Header Banner */}
-        <div className="flex flex-wrap justify-between items-center gap-4 rounded-xl border border-[#1FE098]/50 bg-[#131B2B] px-5 py-4">
-          <div className="flex items-center gap-3 min-w-0">
-            {displayLogo ? (
-              <img src={displayLogo} alt="Agency logo" className="h-10 max-w-[120px] object-contain rounded" />
-            ) : (
-              <div className="h-9 w-9 rounded-full border-2 border-[#1FE098] flex items-center justify-center shrink-0">
-                <span className="h-2.5 w-2.5 rounded-full bg-[#1FE098]" />
-              </div>
-            )}
-            <div className="min-w-0">
-              <p className="text-sm sm:text-base font-extrabold tracking-wide text-white uppercase truncate">
-                {displayAgency}
-              </p>
-              <p className="text-[10px] font-semibold tracking-[0.18em] text-[#1FE098] uppercase truncate">
-                {projectTitle || 'Creative Studio'}
-              </p>
-            </div>
-          </div>
+      {theme.headerAccent && (
+        <div
+          className="pointer-events-none absolute top-0 right-0 w-72 h-24 opacity-90"
+          style={{ background: theme.headerAccent }}
+          aria-hidden="true"
+        />
+      )}
 
-          <div className="text-right ml-auto">
-            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-wider text-white leading-none">
-              INVOICE
-            </h1>
-            <p className="text-[11px] font-medium text-[#1FE098] mt-1 tracking-wider">
-              #{invoiceNumber}
-            </p>
-          </div>
-        </div>
-
-        {/* 3-Column Info Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          {/* Card 1: INVOICE TO */}
-          <div className="rounded-xl bg-[#161E2E] border border-[#1F2937] p-4 space-y-1">
-            <p className="text-[10px] font-bold tracking-[0.14em] text-[#94A3B8] uppercase">
-              Invoice To
-            </p>
-            <p className="text-sm font-bold text-white truncate">{displayClient}</p>
-            {client?.company_name && (
-              <p className="text-[11px] text-[#CBD5E1] truncate">{client.company_name}</p>
-            )}
-            {client?.state && (
-              <p className="text-[11px] text-[#94A3B8] truncate">{client.state}</p>
-            )}
-            {client?.email && (
-              <p className="text-[11px] text-[#1FE098] truncate">{client.email}</p>
-            )}
-          </div>
-
-          {/* Card 2: INVOICE DETAILS */}
-          <div className="rounded-xl bg-[#161E2E] border border-[#1F2937] p-4 space-y-1.5">
-            <p className="text-[10px] font-bold tracking-[0.14em] text-[#94A3B8] uppercase">
-              Invoice Details
-            </p>
-            <div className="flex justify-between gap-2 text-[11px]">
-              <span className="text-[#94A3B8]">Invoice No:</span>
-              <span className="font-semibold text-white">#{invoiceNumber}</span>
+      {/* Header: Logo + Agency stacked on left, Editorial "Invoice" on right */}
+      <div className="relative flex items-start justify-between pb-6">
+        <div className="space-y-2">
+          {logoSrc ? (
+            <img src={logoSrc} alt="Logo" className="w-16 h-16 object-contain" />
+          ) : (
+            <div
+              className={`w-16 h-16 rounded-xl ${theme.accentBar} flex items-center justify-center font-serif text-xl font-semibold tracking-wider`}
+            >
+              {initials}
             </div>
-            <div className="flex justify-between gap-2 text-[11px]">
-              <span className="text-[#94A3B8]">Issue Date:</span>
-              <span className="font-semibold text-white">{invoiceDate || '—'}</span>
-            </div>
-            {dueDate && (
-              <div className="flex justify-between gap-2 text-[11px]">
-                <span className="text-[#94A3B8]">Due Date:</span>
-                <span className="font-semibold text-white">{dueDate}</span>
-              </div>
-            )}
-            <div className="flex justify-between gap-2 text-[11px]">
-              <span className="text-[#94A3B8]">Currency:</span>
-              <span className="font-semibold text-[#1FE098]">{currency || 'INR'}</span>
-            </div>
-          </div>
-
-          {/* Card 3: TOTAL AMOUNT DUE */}
-          <div className="rounded-xl bg-[#0D2B24] border border-[#1FE098]/70 p-4 flex flex-col justify-center items-center text-center">
-            <p className="text-[10px] font-bold tracking-[0.14em] text-[#1FE098] uppercase">
-              Total Amount Due
+          )}
+          <div>
+            <p className="text-sm font-semibold text-neutral-900 tracking-wide uppercase">
+              {displayAgency}
             </p>
-            <p className="text-xl sm:text-2xl font-extrabold text-white mt-1 tracking-tight">
-              {formatMoney(grandTotal, currency)}
-            </p>
-            {dueDate && (
-              <p className="text-[10px] text-[#94A3B8] mt-1">Due by {dueDate}</p>
+            {business?.tagline && (
+              <p className="text-xs text-neutral-500">{business.tagline}</p>
             )}
           </div>
         </div>
 
-        {/* Line Items Table */}
-        <div className="overflow-x-auto">
-          <table className="w-full border-separate border-spacing-y-1.5 min-w-[480px]">
-            <thead>
-              <tr className="bg-[#1FE098] text-[#0B111E] text-[10px] font-extrabold uppercase tracking-wider">
-                <th className="py-2.5 px-3 text-left rounded-l-lg">No.</th>
-                <th className="py-2.5 px-3 text-left">Item Description</th>
-                <th className="py-2.5 px-3 text-left">Delivered</th>
-                <th className="py-2.5 px-3 text-right">Price</th>
-                <th className="py-2.5 px-3 text-right">Qty</th>
-                <th className="py-2.5 px-3 text-right rounded-r-lg">Total</th>
+        <h1 className="mt-5 font-serif text-4xl font-normal tracking-tight text-neutral-900">
+          Invoice
+        </h1>
+      </div>
+
+      {/* Billed To & Invoice Details */}
+      <div className="relative flex flex-wrap items-start justify-between gap-6 pb-8 text-[14px]">
+        <div className="space-y-0.5 max-w-[55%] mt-3">
+          <p className="text-[15.5px] font-semibold text-neutral-900 mb-1">Billed to:</p>
+          <p className="font-medium text-neutral-900">{displayClient}</p>
+          {client?.company_name && <p className="text-neutral-600">{client.company_name}</p>}
+          {client?.phone && <p className="text-neutral-600">{client.phone}</p>}
+          {client?.email && <p className="text-neutral-600">{client.email}</p>}
+          {client?.billing_address && <p className="text-neutral-600">{client.billing_address}</p>}
+          {(client?.city || client?.state || client?.postal_code) && (
+            <p className="text-neutral-600">
+              {[client.city, client.state, client.postal_code].filter(Boolean).join(', ')}
+            </p>
+          )}
+          {projectTitle && (
+            <p className="text-neutral-700 pt-1">
+              <span className="font-semibold text-neutral-900">Project:</span> {projectTitle}
+            </p>
+          )}
+        </div>
+
+        <div className="text-right space-y-1">
+          <p className="font-semibold text-neutral-900">Invoice No. {invoiceNumber}</p>
+          {invoiceDate && (
+            <p className="font-medium text-neutral-900">Issue Date: {formatDate(invoiceDate)}</p>
+          )}
+          {dueDate && (
+            <p className="font-medium text-neutral-900">Due Date: {formatDate(dueDate)}</p>
+          )}
+          {deliveryDate && (
+            <p className="font-medium text-neutral-900">Delivered: {formatDate(deliveryDate)}</p>
+          )}
+          {paymentTerms && (
+            <p className="font-medium text-neutral-900">Payment Term - {paymentTerms}</p>
+          )}
+        </div>
+      </div>
+
+      {/* Line Items Table */}
+      <table className="relative w-full border-collapse mb-6">
+        <thead>
+          <tr
+            className={`${theme.accentBar} text-left`}
+            style={{ WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}
+          >
+            <th className="py-2.5 px-3 font-semibold rounded-l-md w-[42%]">Item</th>
+            <th className="py-2.5 px-3 font-semibold">Delivered</th>
+            <th className="py-2.5 px-3 font-semibold text-center">Quantity</th>
+            <th className="py-2.5 px-3 font-semibold text-right">Unit Price</th>
+            <th className="py-2.5 px-3 font-semibold text-right rounded-r-md">Total</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-neutral-300 border-b border-neutral-300">
+          {lineItems.map((row, idx) => {
+            const qty = parseFloat(row.quantity) || 0;
+            const rate = parseFloat(row.rate) || 0;
+            const lineTotal = qty * rate;
+            return (
+              <tr key={idx}>
+                <td className="py-3 pr-3 font-medium text-neutral-900">
+                  {row.item || 'Untitled Service'}
+                </td>
+                <td className="py-3 px-3 text-neutral-600">
+                  {formatDate(row.delivered_date) || '—'}
+                </td>
+                <td className="py-3 px-3 text-center text-neutral-800">{qty}</td>
+                <td className="py-3 px-3 text-right text-neutral-800">
+                  {formatMoney(rate, currency)}
+                </td>
+                <td className="py-3 pl-3 text-right font-medium text-neutral-900">
+                  {formatMoney(lineTotal, currency)}
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {lineItems.map((row, idx) => (
-                <tr key={idx} className="bg-[#161E2E] text-[11px]">
-                  <td className="py-2.5 px-3 font-bold text-[#1FE098] rounded-l-lg">
-                    {String(idx + 1).padStart(2, '0')}
-                  </td>
-                  <td className="py-2.5 px-3 font-semibold text-white">
-                    {row.item || '—'}
-                  </td>
-                  <td className="py-2.5 px-3 text-[#94A3B8]">
-                    {row.delivered_date || '—'}
-                  </td>
-                  <td className="py-2.5 px-3 text-right text-[#CBD5E1]">
-                    {formatMoney(row.rate, currency)}
-                  </td>
-                  <td className="py-2.5 px-3 text-right text-[#CBD5E1]">
-                    {String(row.quantity || 0).padStart(2, '0')}
-                  </td>
-                  <td className="py-2.5 px-3 text-right font-bold text-white rounded-r-lg">
-                    {formatMoney(Number(row.quantity || 0) * Number(row.rate || 0), currency)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+            );
+          })}
+        </tbody>
+      </table>
 
-        {/* Bottom Section: Terms/Notes (left) & Totals/Signature (right) */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 pt-2 items-end">
-          <div className="space-y-3">
-            {(paymentTerms || notes) && (
-              <div className="space-y-1.5 text-[11px] text-[#94A3B8]">
-                {paymentTerms && (
-                  <div>
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-white">
-                      Terms & Conditions
-                    </p>
-                    <p className="mt-0.5 leading-relaxed whitespace-pre-line">{paymentTerms}</p>
-                  </div>
-                )}
-                {notes && (
-                  <div>
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-white">
-                      Notes
-                    </p>
-                    <p className="mt-0.5 leading-relaxed whitespace-pre-line">{notes}</p>
-                  </div>
-                )}
-              </div>
-            )}
-            <p className="text-[11px] font-bold tracking-wider text-[#1FE098] uppercase">
-              Thank you!
-            </p>
+      {/* Totals */}
+      <div className="relative flex justify-end mb-10">
+        <div className="w-72 space-y-2">
+          <div className="flex justify-between px-3 text-neutral-800">
+            <span className="font-semibold">Subtotal</span>
+            <span>{formatMoney(subtotal, currency)}</span>
           </div>
-
-          <div className="space-y-2.5">
-            <div className="space-y-1 text-[11px] px-1">
-              <div className="flex justify-between text-[#CBD5E1]">
-                <span>Sub Total</span>
-                <span className="font-semibold text-white">{formatMoney(subtotal, currency)}</span>
+          {parseFloat(discountAmount) > 0 && (
+            <div className="flex justify-between px-3 text-neutral-600">
+              <span>Discount</span>
+              <span>-{formatMoney(discountAmount, currency)}</span>
+            </div>
+          )}
+          {parseFloat(additionalFees) > 0 && (
+            <div className="flex justify-between px-3 text-neutral-600">
+              <span>Additional Fees</span>
+              <span>{formatMoney(additionalFees, currency)}</span>
+            </div>
+          )}
+          {taxDetails?.lines?.length > 0 ? (
+            taxDetails.lines.map((t, i) => (
+              <div key={i} className="flex justify-between px-3 text-neutral-800">
+                <span className="font-semibold">{t.label}</span>
+                <span>{formatMoney(t.amount, currency)}</span>
               </div>
-              {Number(taxDetails?.total_tax) > 0 && (
-                <div className="flex justify-between text-[#CBD5E1]">
-                  <span>Tax ({taxDetails.rate}%)</span>
-                  <span className="font-semibold text-white">
-                    {formatMoney(taxDetails.total_tax, currency)}
-                  </span>
-                </div>
-              )}
-              {Number(discountAmount) > 0 && (
-                <div className="flex justify-between text-[#CBD5E1]">
-                  <span>Discount</span>
-                  <span className="font-semibold text-[#1FE098]">
-                    -{formatMoney(discountAmount, currency)}
-                  </span>
-                </div>
-              )}
-              {Number(additionalFees) > 0 && (
-                <div className="flex justify-between text-[#CBD5E1]">
-                  <span>Additional Fees</span>
-                  <span className="font-semibold text-white">
-                    {formatMoney(additionalFees, currency)}
-                  </span>
-                </div>
-              )}
+            ))
+          ) : parseFloat(taxRate) > 0 ? (
+            <div className="flex justify-between px-3 text-neutral-800">
+              <span className="font-semibold">GST ({taxRate}%)</span>
+              <span>
+                {formatMoney(((parseFloat(subtotal) || 0) * parseFloat(taxRate)) / 100, currency)}
+              </span>
             </div>
-
-            <div className="flex justify-between items-center rounded-lg bg-[#1FE098] text-[#0B111E] px-4 py-2.5 font-extrabold text-sm">
-              <span className="uppercase tracking-wider text-xs">Grand Total</span>
-              <span>{formatMoney(grandTotal, currency)}</span>
+          ) : (
+            <div className="flex justify-between px-3 text-neutral-800">
+              <span className="font-semibold">GST (0%)</span>
+              <span>{formatMoney(0, currency)}</span>
             </div>
-
-            <div className="pt-2 flex flex-col items-end">
-              {signatureData ? (
-                <img src={signatureData} alt="Signature" className="h-10 object-contain mb-1" />
-              ) : (
-                <div className="h-6" />
-              )}
-              <div className="w-36 border-t border-[#334155] pt-1 text-center">
-                <p className="text-[10px] font-bold text-white uppercase tracking-wider">
-                  {displayAgency}
-                </p>
-                <p className="text-[9px] text-[#94A3B8]">Authorized Signature</p>
-              </div>
-            </div>
+          )}
+          <div
+            className={`flex justify-between items-center ${theme.accentBar} px-4 py-2.5 mt-2 rounded-md`}
+            style={{ WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}
+          >
+            <span className="text-sm font-bold">Total</span>
+            <span className="text-base font-bold">{formatMoney(grandTotal, currency)}</span>
           </div>
         </div>
       </div>
+
+      {/* Bottom: Terms & Conditions and Notes */}
+      {(paymentTerms || notes || business?.bank_details) && (
+        <div className="relative pt-4 border-t border-neutral-200 space-y-3">
+          {paymentTerms && (
+            <div className="space-y-1">
+              <p className="text-[15.5px] font-semibold text-neutral-900">Terms &amp; Conditions</p>
+              <p className="text-[13.5px] text-neutral-600 whitespace-pre-line">{paymentTerms}</p>
+            </div>
+          )}
+          {notes && (
+            <div className="space-y-1">
+              <p className="text-[15.5px] font-semibold text-neutral-900">Notes</p>
+              <p className="text-[13.5px] text-neutral-600 whitespace-pre-line">{notes}</p>
+            </div>
+          )}
+          {business?.bank_details && (
+            <p className="text-[13.5px] text-neutral-600">{business.bank_details}</p>
+          )}
+        </div>
+      )}
+
+      {theme.footerAccent && (
+        <div
+          className="pointer-events-none absolute bottom-0 right-0 w-72 h-20 opacity-90"
+          style={{ background: theme.footerAccent }}
+          aria-hidden="true"
+        />
+      )}
     </div>
   );
 }

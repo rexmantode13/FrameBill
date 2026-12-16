@@ -1,4 +1,4 @@
-import { Building2, FilePlus2, FileText, LayoutDashboard, LogOut, Settings, Users } from 'lucide-react';
+import { Building2, FilePlus2, FileText, LayoutDashboard, LayoutTemplate, LogOut, Settings, Users } from 'lucide-react';
 import { NavLink } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 
@@ -6,6 +6,7 @@ const navItems = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { to: '/invoices/new', label: 'Create Invoice', icon: FilePlus2 },
   { to: '/invoices', label: 'All Invoices', icon: FileText },
+  { to: '/templates', label: 'Templates', icon: LayoutTemplate },
   { to: '/clients', label: 'Clients', icon: Users },
   { to: '/business', label: 'Business Profile', icon: Building2 },
   { to: '/settings', label: 'Settings', icon: Settings },
@@ -27,13 +28,17 @@ export default function AppLayout({ children }) {
               <NavLink
                 key={to}
                 to={to}
-                className={({ isActive }) =>
-                  `flex items-center gap-2.5 px-3 py-2.5 text-sm rounded-lg transition ${
-                    isActive
+                className={({ isActive }) => {
+                  const noHighlight =
+                    to === '/invoices/new' ||
+                    to === '/invoices' ||
+                    to === '/invoices/new?template=editorial';
+                  return `flex items-center gap-2.5 px-3 py-2.5 text-sm rounded-lg transition ${
+                    isActive && !noHighlight
                       ? 'bg-[#23262A] text-white font-medium'
                       : 'text-neutral-400 hover:text-white hover:bg-[#1C1F23]'
-                  }`
-                }
+                  }`;
+                }}
               >
                 <Icon className="w-4 h-4" />
                 {label}

@@ -11,6 +11,7 @@ import LandingPage from './pages/LandingPage';
 import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
 import SettingsPage from './pages/SettingsPage';
+import TemplatesPage from './pages/TemplatesPage';
 
 export default function App() {
   return (
@@ -38,6 +39,14 @@ export default function App() {
                   <BusinessProfilePage />
                 </AppLayout>
               </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/templates"
+            element={
+              <AppLayout>
+                <TemplatesPage />
+              </AppLayout>
             }
           />
           <Route

@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react';
-import { CheckCircle2, Copy, CreditCard, Download, Pencil, Search, Trash2, XCircle } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { CheckCircle2, Copy, CreditCard, Download, Pencil, RotateCcw, Search, Trash2, XCircle } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import InvoicePreviewA4 from '../components/InvoicePreviewA4';
 import api from '../services/api';
 import { formatMoney } from '../utils/currency';
+import { exportElementToPdf } from '../utils/pdfExport';
 
 const STATUS_BADGES = {
   draft: 'bg-canvas text-muted border-line',
@@ -23,6 +25,8 @@ export default function InvoiceHistoryPage() {
   const [payMethod, setPayMethod] = useState('bank');
   const [payDate, setPayDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [pdfTarget, setPdfTarget] = useState(null);
+  const printRef = useRef(null);
 
   const getLocalInvoices = () => {
     try {
@@ -62,18 +66,43 @@ export default function InvoiceHistoryPage() {
     fetchInvoices().catch(() => {});
   }, [search, statusFilter]);
 
-  const handleDownloadPdf = (id, number) => {
-    if (String(id).startsWith('local-')) {
-      window.print();
+  useEffect(() => {
+    if (!pdfTarget || !printRef.current) return;
+    exportElementToPdf(printRef.current, `FrameBill_${pdfTarget.invoice_number || 'invoice'}.pdf`).finally(() => {
+      setPdfTarget(null);
+    });
+  }, [pdfTarget]);
+
+  const handleDownloadPdf = (inv) => {
+    if (String(inv.id).startsWith('local-')) {
+      setPdfTarget(inv);
       return;
     }
     const base = import.meta.env.VITE_API_BASE_URL || '/api';
     const link = document.createElement('a');
-    link.href = `${base}/invoices/${id}/pdf`;
-    link.download = `FrameBill_${number}.pdf`;
+    link.href = `${base}/invoices/${inv.id}/pdf`;
+    link.download = `FrameBill_${inv.invoice_number}.pdf`;
     document.body.appendChild(link);
     link.click();
     link.remove();
+  };
+
+  const handleMarkUnpaid = async (inv) => {
+    try {
+      if (!String(inv.id).startsWith('local-')) {
+        await api.put(`/invoices/${inv.id}`, { status: 'unpaid', balance_due: inv.grand_total });
+      } else {
+        throw new Error('LOCAL_INVOICE');
+      }
+    } catch {
+      const local = getLocalInvoices();
+      saveLocalInvoices(
+        local.map((item) =>
+          item.id === inv.id ? { ...item, status: 'unpaid', balance_due: item.grand_total } : item
+        )
+      );
+    }
+    fetchInvoices();
   };
 
   const handleDuplicate = async (id) => {
@@ -278,12 +307,21 @@ export default function InvoiceHistoryPage() {
                     <button onClick={() => navigate(`/invoices/${inv.id}/edit`)} title="Edit Invoice" className="p-1 text-muted hover:text-ink">
                       <Pencil className="w-4 h-4 inline" />
                     </button>
-                    <button onClick={() => handleDownloadPdf(inv.id, inv.invoice_number)} title="Download PDF" className="p-1 text-muted hover:text-ink">
+                    <button onClick={() => handleDownloadPdf(inv)} title="Download PDF" className="p-1 text-muted hover:text-ink">
                       <Download className="w-4 h-4 inline" />
                     </button>
                     <button onClick={() => handleDuplicate(inv.id)} title="Duplicate" className="p-1 text-muted hover:text-ink">
                       <Copy className="w-4 h-4 inline" />
                     </button>
+                    {inv.status !== 'unpaid' && inv.status !== 'cancelled' && (
+                      <button
+                        onClick={() => handleMarkUnpaid(inv)}
+                        title="Mark as Unpaid"
+                        className="p-1 text-muted hover:text-amber-600"
+                      >
+                        <RotateCcw className="w-4 h-4 inline" />
+                      </button>
+                    )}
                     {inv.status !== 'paid' && inv.status !== 'cancelled' && (
                       <>
                         <button
@@ -320,6 +358,32 @@ export default function InvoiceHistoryPage() {
           </tbody>
         </table>
       </div>
+      {pdfTarget && (
+        <div className="fixed -left-[9999px] top-0 w-[794px] bg-white pointer-events-none" aria-hidden="true">
+          <div ref={printRef}>
+            <InvoicePreviewA4
+              business={null}
+              agencyName=""
+              logoPreview=""
+              client={pdfTarget.client_snapshot}
+              clientNameText={pdfTarget.client_name || pdfTarget.client_snapshot?.client_name || ''}
+              invoiceDate={pdfTarget.invoice_date}
+              dueDate={pdfTarget.due_date}
+              deliveryDate={pdfTarget.delivery_date}
+              projectTitle={pdfTarget.project_title}
+              currency={pdfTarget.currency}
+              lineItems={pdfTarget.line_items || []}
+              subtotal={pdfTarget.subtotal || pdfTarget.grand_total}
+              discountAmount="0.00"
+              additionalFees={pdfTarget.additional_fees || '0.00'}
+              taxDetails={null}
+              grandTotal={pdfTarget.grand_total}
+              paymentTerms={pdfTarget.payment_terms}
+              notes={pdfTarget.notes}
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

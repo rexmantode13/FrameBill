@@ -16,9 +16,43 @@ export default function ClientsPage() {
     formState: { errors, isSubmitting },
   } = useForm();
 
+  const getLocalClients = () => {
+    try {
+      return JSON.parse(localStorage.getItem('framebill_local_clients') || '[]');
+    } catch {
+      return [];
+    }
+  };
+
+  const saveLocalClients = (list) => {
+    localStorage.setItem('framebill_local_clients', JSON.stringify(list));
+  };
+
   const fetchClients = async (q = '') => {
-    const res = await api.get('/clients', { params: { q } });
-    setClients(res.data.items || []);
+    try {
+      const res = await api.get('/clients', { params: { q } });
+      const apiClients = res.data.items || [];
+      const localClients = getLocalClients();
+      const merged = [...apiClients];
+      localClients.forEach((lc) => {
+        if (!merged.some((ac) => (ac.client_name || '').toLowerCase() === (lc.client_name || '').toLowerCase())) {
+          merged.push(lc);
+        }
+      });
+      setClients(merged);
+    } catch {
+      let local = getLocalClients();
+      if (q.trim()) {
+        const query = q.trim().toLowerCase();
+        local = local.filter(
+          (c) =>
+            (c.client_name || '').toLowerCase().includes(query) ||
+            (c.company_name || '').toLowerCase().includes(query) ||
+            (c.email || '').toLowerCase().includes(query)
+        );
+      }
+      setClients(local);
+    }
   };
 
   useEffect(() => {
@@ -50,17 +84,36 @@ export default function ClientsPage() {
 
   const onSubmit = async (data) => {
     const payload = { ...data, email: data.email || null };
-    if (editingId) {
-      await api.put(`/clients/${editingId}`, payload);
-    } else {
-      await api.post('/clients', payload);
+    try {
+      if (editingId && !String(editingId).startsWith('local-')) {
+        await api.put(`/clients/${editingId}`, payload);
+      } else if (!editingId) {
+        await api.post('/clients', payload);
+      } else {
+        throw new Error('LOCAL_CLIENT');
+      }
+    } catch {
+      const local = getLocalClients();
+      if (editingId) {
+        saveLocalClients(local.map((c) => (c.id === editingId ? { ...c, ...payload } : c)));
+      } else {
+        saveLocalClients([{ ...payload, id: `local-client-${Date.now()}` }, ...local]);
+      }
     }
     setShowForm(false);
     fetchClients(search);
   };
 
   const handleDelete = async (id) => {
-    await api.delete(`/clients/${id}`);
+    try {
+      if (!String(id).startsWith('local-')) {
+        await api.delete(`/clients/${id}`);
+      } else {
+        throw new Error('LOCAL_CLIENT');
+      }
+    } catch {
+      saveLocalClients(getLocalClients().filter((c) => c.id !== id));
+    }
     fetchClients(search);
   };
 

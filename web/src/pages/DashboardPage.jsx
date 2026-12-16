@@ -29,7 +29,36 @@ export default function DashboardPage() {
     api
       .get('/analytics/overview')
       .then((res) => setOverview(res.data))
-      .catch(() => {});
+      .catch(() => {
+        try {
+          const local = JSON.parse(localStorage.getItem('framebill_local_invoices') || '[]');
+          const statusCounts = {};
+          const totalsByCurrency = {};
+          local.forEach((inv) => {
+            const st = inv.status || 'draft';
+            statusCounts[st] = (statusCounts[st] || 0) + 1;
+            const cur = inv.currency || 'INR';
+            if (!totalsByCurrency[cur]) {
+              totalsByCurrency[cur] = { invoiced: 0, paid: 0, pending: 0 };
+            }
+            const total = parseFloat(inv.grand_total) || 0;
+            const balance = parseFloat(inv.balance_due ?? total) || 0;
+            totalsByCurrency[cur].invoiced += total;
+            if (st === 'paid') {
+              totalsByCurrency[cur].paid += total;
+            } else if (st !== 'cancelled' && st !== 'draft') {
+              totalsByCurrency[cur].pending += balance;
+            }
+          });
+          setOverview({
+            total_invoices: local.length,
+            status_counts: statusCounts,
+            totals_by_currency: totalsByCurrency,
+          });
+        } catch {
+          // ignore storage errors
+        }
+      });
     api
       .get('/analytics/revenue')
       .then((res) => setRevenue(res.data || []))
@@ -99,7 +128,11 @@ export default function DashboardPage() {
       {/* 4 KPI Stat Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {[
-          { icon: FileText, label: 'Total Invoices', value: overview?.total_invoices ?? 0 },
+          {
+            icon: FileText,
+            label: 'Total Invoices',
+            value: overview?.total_invoices ?? Object.values(counts).reduce((a, b) => a + b, 0),
+          },
           { icon: CheckCircle2, label: 'Paid Invoices', value: counts.paid ?? 0 },
           {
             icon: Clock,

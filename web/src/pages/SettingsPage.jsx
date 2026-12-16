@@ -3,6 +3,7 @@ import { Moon, Sun } from 'lucide-react';
 
 export default function SettingsPage() {
   const [theme, setTheme] = useState(() => localStorage.getItem('framebill_theme') || 'light');
+  const [defaultCurrency, setDefaultCurrency] = useState(() => localStorage.getItem('framebill_default_currency') || 'INR');
 
   useEffect(() => {
     localStorage.setItem('framebill_theme', theme);
@@ -13,6 +14,10 @@ export default function SettingsPage() {
     }
   }, [theme]);
 
+  useEffect(() => {
+    localStorage.setItem('framebill_default_currency', defaultCurrency);
+  }, [defaultCurrency]);
+
   return (
     <div className="max-w-3xl space-y-6">
       <div>
@@ -20,10 +25,10 @@ export default function SettingsPage() {
         <p className="text-sm text-[#6B7280]">Customize your FrameBill appearance and preferences.</p>
       </div>
 
-      <div className="bg-white dark:bg-[#111111] border border-[#E7E5E0] dark:border-white/10 rounded-xl p-6 flex items-center justify-between">
+      <div className="bg-white text-neutral-900 border border-[#E7E5E0] rounded-xl p-6 flex items-center justify-between">
         <div>
-          <h2 className="text-sm font-semibold">Appearance</h2>
-          <p className="text-xs text-[#6B7280] mt-0.5">Switch between Light and Dark mode.</p>
+          <h2 className="text-sm font-semibold text-neutral-900">Appearance</h2>
+          <p className="text-xs text-neutral-500 mt-0.5">Switch between Light and Dark mode.</p>
         </div>
         <div className="flex gap-2">
           <button
@@ -49,6 +54,23 @@ export default function SettingsPage() {
             <Moon className="w-3.5 h-3.5" /> Dark
           </button>
         </div>
+      </div>
+
+      <div className="bg-white text-neutral-900 border border-[#E7E5E0] rounded-xl p-6 flex items-center justify-between">
+        <div>
+          <h2 className="text-sm font-semibold text-neutral-900">Default Currency</h2>
+          <p className="text-xs text-neutral-500 mt-0.5">Pre-selected currency when creating new invoices.</p>
+        </div>
+        <select
+          value={defaultCurrency}
+          onChange={(e) => setDefaultCurrency(e.target.value)}
+          className="px-3 py-2 text-xs font-medium rounded-lg border border-[#E7E5E0] bg-white text-[#111827]"
+        >
+          <option value="INR">INR (₹)</option>
+          <option value="USD">USD ($)</option>
+          <option value="EUR">EUR (€)</option>
+          <option value="GBP">GBP (£)</option>
+        </select>
       </div>
     </div>
   );

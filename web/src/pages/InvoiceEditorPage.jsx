@@ -1,14 +1,17 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Eye, Plus, Trash2, Upload, X } from 'lucide-react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import InvoicePreviewA4 from '../components/InvoicePreviewA4';
 import api from '../services/api';
 import { CURRENCIES, formatMoney } from '../utils/currency';
+import { exportElementToPdf } from '../utils/pdfExport';
 import { SERVICE_PRESETS } from '../utils/presets';
 
 export default function InvoiceEditorPage() {
   const { id } = useParams();
+  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const [template, setTemplate] = useState(() => searchParams.get('template') || 'classic');
   const [business, setBusiness] = useState(null);
   const [agencyName, setAgencyName] = useState('');
   const [logoPreview, setLogoPreview] = useState('');
@@ -26,12 +29,14 @@ export default function InvoiceEditorPage() {
   const [additionalFees, setAdditionalFees] = useState('0');
   const [taxMode, setTaxMode] = useState('gst');
   const [taxRate, setTaxRate] = useState('18');
-  const [paymentTerms, setPaymentTerms] = useState('UPI');
+  const [paymentTerms, setPaymentTerms] = useState('');
   const [notes, setNotes] = useState('Thank you for choosing our video editing services.');
   const [signatureData, setSignatureData] = useState('');
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [showPreview, setShowPreview] = useState(false);
+  const [issuedInvoice, setIssuedInvoice] = useState(null);
+  const printRef = useRef(null);
 
   useEffect(() => {
     api.get('/business').then((r) => {
@@ -59,7 +64,7 @@ export default function InvoiceEditorPage() {
         setAdditionalFees(String(inv.additional_fees ?? '0'));
         setTaxMode(inv.tax_details?.mode || inv.tax_mode || 'none');
         setTaxRate(String(inv.tax_details?.rate ?? inv.tax_rate ?? '0'));
-        setPaymentTerms(inv.payment_terms || 'UPI');
+        setPaymentTerms(inv.payment_terms || '');
         setNotes(inv.notes || '');
         setSignatureData(inv.signature_data || '');
       };
@@ -144,6 +149,42 @@ export default function InvoiceEditorPage() {
     setLineItems((prev) => prev.filter((_, i) => i !== idx));
   };
 
+  const saveLocalClient = (name) => {
+    const trimmed = (name || '').trim();
+    if (!trimmed) return;
+    try {
+      const stored = JSON.parse(localStorage.getItem('framebill_local_clients') || '[]');
+      const exists = stored.some((c) => (c.client_name || '').toLowerCase() === trimmed.toLowerCase());
+      if (!exists) {
+        const newClient = {
+          id: `local-client-${Date.now()}`,
+          client_name: trimmed,
+          company_name: '',
+          email: '',
+          phone: '',
+          country: 'India',
+        };
+        localStorage.setItem('framebill_local_clients', JSON.stringify([newClient, ...stored]));
+      }
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const handleDownloadPdf = async (invId, invNumber) => {
+    if (!invId || String(invId).startsWith('local-')) {
+      await exportElementToPdf(printRef.current, `FrameBill_${invNumber || 'invoice'}.pdf`);
+      return;
+    }
+    const base = import.meta.env.VITE_API_BASE_URL || '/api';
+    const link = document.createElement('a');
+    link.href = `${base}/invoices/${invId}/pdf`;
+    link.download = `FrameBill_${invNumber || 'invoice'}.pdf`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  };
+
   const handleSave = async (status) => {
     if (!clientId && !clientNameText.trim()) {
       setErrorMsg('Please enter or select a client name.');
@@ -151,39 +192,47 @@ export default function InvoiceEditorPage() {
     }
     setSaving(true);
     setErrorMsg('');
+    const payload = {
+      client_id: clientId,
+      client_name: clientNameText.trim(),
+      invoice_date: invoiceDate,
+      due_date: dueDate,
+      delivery_date: deliveryDate,
+      project_title: projectTitle,
+      currency,
+      line_items: lineItems.map((row) => ({
+        item: row.item || 'Service',
+        delivered_date: row.delivered_date || '',
+        quantity: String(row.quantity ?? '1'),
+        rate: String(row.rate ?? '0'),
+      })),
+      discount_type: discountType,
+      discount_value: String(discountValue ?? '0'),
+      additional_fees: String(additionalFees ?? '0'),
+      tax_mode: taxMode,
+      tax_rate: String(taxRate ?? '0'),
+      payment_terms: paymentTerms,
+      notes,
+      signature_data: signatureData,
+      status,
+    };
     try {
-      const payload = {
-        client_id: clientId,
-        client_name: clientNameText.trim(),
-        invoice_date: invoiceDate,
-        due_date: dueDate,
-        delivery_date: deliveryDate,
-        project_title: projectTitle,
-        currency,
-        line_items: lineItems.map((row) => ({
-          item: row.item || 'Service',
-          delivered_date: row.delivered_date || '',
-          quantity: String(row.quantity ?? '1'),
-          rate: String(row.rate ?? '0'),
-        })),
-        discount_type: discountType,
-        discount_value: String(discountValue ?? '0'),
-        additional_fees: String(additionalFees ?? '0'),
-        tax_mode: taxMode,
-        tax_rate: String(taxRate ?? '0'),
-        payment_terms: paymentTerms,
-        notes,
-        signature_data: signatureData,
-        status,
-      };
+      let savedData = null;
       if (id && !String(id).startsWith('local-')) {
-        await api.put(`/invoices/${id}`, payload);
+        const res = await api.put(`/invoices/${id}`, payload);
+        savedData = res.data;
       } else if (!id) {
-        await api.post('/invoices', payload);
+        const res = await api.post('/invoices', payload);
+        savedData = res.data;
       } else {
         throw new Error('LOCAL_INVOICE');
       }
-      navigate('/invoices');
+      saveLocalClient(clientNameText);
+      if (status === 'unpaid') {
+        setIssuedInvoice(savedData || { ...payload, id: id || `local-${Date.now()}`, invoice_number: 'INV-001' });
+      } else {
+        navigate('/invoices');
+      }
     } catch (err) {
       if (err?.message === 'LOCAL_INVOICE' || !err?.response || err.response.status >= 500 || err.response.status === 401 || err.response.status === 404 || err.code === 'ERR_NETWORK') {
         const stored = JSON.parse(localStorage.getItem('framebill_local_invoices') || '[]');
@@ -202,7 +251,12 @@ export default function InvoiceEditorPage() {
           ? stored.map((inv) => (inv.id === id ? localRecord : inv))
           : [localRecord, ...stored];
         localStorage.setItem('framebill_local_invoices', JSON.stringify(updated));
-        navigate('/invoices');
+        saveLocalClient(clientNameText);
+        if (status === 'unpaid') {
+          setIssuedInvoice(localRecord);
+        } else {
+          navigate('/invoices');
+        }
         return;
       }
       setErrorMsg(err.response?.data?.detail || 'Failed to save invoice.');
@@ -331,6 +385,7 @@ export default function InvoiceEditorPage() {
             <div>
               <label className="block text-xs font-medium mb-1">Payment Terms / Method</label>
               <select value={paymentTerms} onChange={(e) => setPaymentTerms(e.target.value)} className="w-full px-3 py-2 text-sm border border-line rounded bg-surface">
+                <option value="">Select payment terms...</option>
                 {['UPI', 'Net Banking', 'Bank Transfer', 'Cash', 'PayPal', 'Due on Receipt', 'Net 7', 'Net 15', 'Net 30', 'Custom'].map((t) => (
                   <option key={t} value={t}>{t}</option>
                 ))}
@@ -462,7 +517,17 @@ export default function InvoiceEditorPage() {
             </div>
           </div>
           <div className="md:col-span-3">
-            <label className="block text-xs font-medium mb-1">Notes & Terms</label>
+            <label className="block text-xs font-medium mb-1">Terms &amp; Conditions</label>
+            <textarea
+              rows={2}
+              value={paymentTerms}
+              onChange={(e) => setPaymentTerms(e.target.value)}
+              placeholder="Enter terms & conditions..."
+              className="w-full px-3 py-2 text-sm border border-line rounded bg-surface"
+            />
+          </div>
+          <div className="md:col-span-3">
+            <label className="block text-xs font-medium mb-1">Notes</label>
             <textarea
               rows={2}
               value={notes}
@@ -510,13 +575,77 @@ export default function InvoiceEditorPage() {
           <button
             type="button"
             onClick={handleReset}
-            className="px-3 py-1.5 text-xs font-medium text-muted border border-line rounded-lg hover:text-ink hover:bg-surface transition"
+            className="px-3.5 py-2 text-[13px] font-medium text-muted border border-line rounded-lg hover:text-ink hover:bg-surface transition"
           >
             Reset
           </button>
         </div>
 
       </div>
+
+      <div className="fixed -left-[9999px] top-0 w-[794px] bg-white pointer-events-none" aria-hidden="true">
+        <div ref={printRef}>
+          <InvoicePreviewA4
+            business={business}
+            agencyName={agencyName}
+            logoPreview={logoPreview}
+            client={selectedClient}
+            clientNameText={clientNameText}
+            invoiceDate={invoiceDate}
+            dueDate={dueDate}
+            deliveryDate={deliveryDate}
+            projectTitle={projectTitle}
+            currency={currency}
+            lineItems={lineItems}
+            subtotal={totals.subtotal}
+            discountAmount={totals.discountAmount}
+            additionalFees={totals.additionalFees}
+            taxDetails={totals.taxDetails}
+            taxRate={taxRate}
+            grandTotal={totals.grandTotal}
+            paymentTerms={paymentTerms}
+            notes={notes}
+            template={template}
+          />
+        </div>
+      </div>
+
+      {issuedInvoice && (
+        <div
+          onClick={() => setIssuedInvoice(null)}
+          className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-surface rounded-xl max-w-md w-full p-6 space-y-4 shadow-2xl border border-line"
+          >
+            <div className="flex items-center justify-between border-b border-line pb-3">
+              <span className="text-base font-semibold text-ink">Invoice Issued</span>
+              <button
+                type="button"
+                aria-label="Close download popup"
+                onClick={() => setIssuedInvoice(null)}
+                className="p-1.5 rounded-lg border border-line text-ink hover:bg-canvas transition"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-sm text-muted">
+              Invoice <span className="font-medium text-ink">{issuedInvoice.invoice_number}</span> for{' '}
+              <span className="font-medium text-ink">{issuedInvoice.client_name || clientNameText}</span> has been saved.
+            </p>
+            <div className="flex pt-2">
+              <button
+                type="button"
+                onClick={() => handleDownloadPdf(issuedInvoice.id, issuedInvoice.invoice_number)}
+                className="w-full px-4 py-2 text-sm font-medium bg-ink text-surface rounded-lg hover:bg-neutral-800 transition"
+              >
+                Download PDF
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {showPreview && (
         <div
@@ -554,9 +683,11 @@ export default function InvoiceEditorPage() {
               discountAmount={totals.discountAmount}
               additionalFees={totals.additionalFees}
               taxDetails={totals.taxDetails}
+              taxRate={taxRate}
               grandTotal={totals.grandTotal}
               paymentTerms={paymentTerms}
               notes={notes}
+              template={template}
             />
           </div>
         </div>
