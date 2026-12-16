@@ -52,3 +52,13 @@ pip install -r requirements.txt
 uvicorn app.main:app --reload
 ```
 Copy `api/.env.example` to `api/.env` and configure your environment variables.
+
+
+---
+
+## 🧛 Author
+
+
+**Rex Mantode**
+- GitHub: [rexmantode13](https://github.com/rexmantode13)
+
